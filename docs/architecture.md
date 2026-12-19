@@ -1,6 +1,6 @@
-# System Architecture — Monster Cache
+# System Architecture x79-tiered-storage-latency
 
-This document describes the layered architecture of **Monster Cache**, from physical and logical storage layout up to frame synchronization in the kernel and scheduler. The design eliminates metadata bottlenecks, maximizes effective bandwidth, and bounds tail latency.
+This document describes the layered architecture of **x79-tiered-storage-latency**, from physical and logical storage layout up to frame synchronization in the kernel and scheduler. The design eliminates metadata bottlenecks, maximizes effective bandwidth, and bounds tail latency.
 
 
 
