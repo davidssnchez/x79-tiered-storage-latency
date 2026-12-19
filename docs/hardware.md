@@ -8,15 +8,15 @@ This document details the physical Bill of Materials (BOM), component-level modi
 | :--- | :--- | :--- | :--- | :--- |
 | **CPU** | Intel Xeon E5-2667 v2 | Ivy Bridge-EP, 8C / 16T, up to 4.0 GHz, Invariant TSC | Used | 17 € |
 | **Motherboard** | Jginyue X79M-G (Micro-ATX) | Dual-Channel DDR3, Legacy AMI UEFI | Used | 30 € |
-| **Memory (L1 Cache)** | 64 GB (4×16 GB) DDR3-1600 ECC RDIMM | Registered ECC, Dual-Channel (25.6 GB/s max) | Used | `[TBD]` |
+| **Memory (L1 Cache)** | 64 GB (4×16 GB) DDR3-1600 ECC RDIMM | Registered ECC, Dual-Channel (25.6 GB/s max) | Used | 30 € |
 | **GPU** | AMD Radeon RX 5600 XT (MSI Mech OC) | RDNA 1 (Navi 10, Device ID `0x731F`), 6 GB GDDR6 | Used | 70 € |
 | **OS & Shader Drive** | 1 TB NVMe SSD (+ aftermarket heatsink) | PCIe NVMe, dedicated to OS and persistent DirectX/Vulkan shader cache | Used | 55 € |
 | **L2 Cache Drive** | 1 TB SATA SSD | Dedicated L2 Read Cache (PrimoCache) | Used | 30 € |
 | **L3 Active Pool** | 3× 3 TB SATA HDDs (9 TB Raw) | 7200 RPM, Striped Array / Storage Spaces (64 KB alignment) | Used | 100 € |
-| **Cold Archive** | 1× 3 TB SATA HDD | 5400 RPM, isolated sequential archive drive | Used | `[TBD]` |
+| **Cold Archive** | 1× 3 TB SATA HDD | 5400 RPM, isolated sequential archive drive | Used | 30 € |
 | **Power Supply** | Corsair 550 W | Dedicated 12V rail | New | 35 € |
 | **Chassis & Cooling** | NOX ATX + Snowman 6-heatpipe Tower | 2× Corsair + 2× Molex fans; automotive butyl rubber sound-deadening | Used | 35 € |
-| **Total System Cost** | — | **L3 Pool Cost:** 11.11 €/TB | — | **`[TBD]`** *(372 € excl. RAM & Archive)* |
+| **Total System Cost** | — | **L3 Pool Cost:** 11.11 €/TB | — | **432 €** |
 
 ## Physical & Firmware Modifications
 
