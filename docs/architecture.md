@@ -9,10 +9,11 @@ This document describes the layered architecture of **x79-tiered-storage-latency
 
 [Storage: 64 KB]  ──▶  [Firmware / PCIe: 64-bit MMIO]  ──▶  [Kernel / Scheduler: MSI, TSC, 1-frame]
 
-Layer,Primary Objective,Key Mechanism
-Storage,Minimize metadata IOPS and fragmentation,Uniform 64 KB alignment across the entire data path
-Firmware & PCIe,Expose full video memory without truncated apertures,Scaling MMIO window from 1 GB to 64-bit (6 GB) addressing
-Kernel & Scheduler,Reduce latency jitter and unstable frame pacing,"MSI High Priority, Invariant TSC, and a 1-frame swapchain queue"
+| Layer | Primary Objective | Key Mechanism |
+| :--- | :--- | :--- |
+| Storage | Minimize metadata IOPS and fragmentation | Uniform 64 KB alignment across the entire data path |
+| Firmware & PCIe | Expose full video memory without truncated apertures | Scaling MMIO window from 1 GB to 64-bit (6 GB) addressing |
+| Kernel & Scheduler | Reduce latency jitter and unstable frame pacing | MSI High Priority, Invariant TSC, and a 1-frame swapchain queue |
 
 ## 1. Storage Layer (64 KB Alignment)
 The entire I/O path is unified under a 64 KB granularity to prevent cross-layer misalignment that would trigger read-modify-write cycles or inflate in-memory tracking structures:
