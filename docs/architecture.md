@@ -6,7 +6,7 @@ This document describes the layered architecture of **Monster Cache**, from phys
 
 ## Layer Overview
 
-```text
+```
 [Storage: 64 KB]  ──▶  [Firmware / PCIe: 64-bit MMIO]  ──▶  [Kernel / Scheduler: MSI, TSC, 1-frame]
 
 Layer,Primary Objective,Key Mechanism
