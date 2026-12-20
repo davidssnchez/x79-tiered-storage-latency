@@ -73,7 +73,7 @@ flowchart LR
 * [`scripts/setup-storage-pool.ps1`](scripts/setup-storage-pool.ps1) — Provisions the 3-column Windows Storage Spaces Simple volume (`MonsterRAID`) with `-Interleave 65536` (64 KB) and 64 KB NTFS cluster formatting.
 * [`scripts/configure-timers.ps1`](scripts/configure-timers.ps1) — Audits Windows boot clock settings (`bcdedit /enum`) in read-only mode and optionally removes explicit `useplatformclock` overrides while setting `disabledynamictick yes`.
 * [`scripts/plot-benchmarks.py`](scripts/plot-benchmarks.py) — Parses `benchmarks/results/storage_benchmarks.csv` and raw GPU-Z sensor logs to generate the charts in `benchmarks/charts/` (dependencies in [`requirements.txt`](requirements.txt)).
-* [`configs/rx5600xt-150w-sppt.mpt`](configs/rx5600xt-150w-sppt.mpt) — Exported MorePowerTool Soft Power Play Table (135 W → 150 W envelope).
+* [`docs/config/rx5600xt-150w-sppt.mpt`](docs/config/rx5600xt-150w-sppt.mpt) — Exported MorePowerTool Soft Power Play Table (135 W → 150 W envelope).
 
 ---
 
