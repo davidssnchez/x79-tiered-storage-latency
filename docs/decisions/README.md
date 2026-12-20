@@ -6,5 +6,5 @@ This directory documents the major architectural tradeoffs, rejected alternative
 | :--- | :--- | :--- |
 | [ADR-001](001-storage-spaces-64k-alignment.md) | Windows Storage Spaces & End-to-End 64 KB Alignment | Accepted *(4 KB vs. 64 KB A/B pending)* |
 | [ADR-002](002-tiered-cache-and-persistent-shaders.md) | Three-Tier Block Cache & Persistent NVMe Shader Storage | Accepted |
-| [ADR-003](003-rebar-bios-and-nimez-driver.md) | Enabling Resizable BAR via Native BIOS Flags & NimeZ Drivers | Accepted |
+* [ADR-003: Enabling 6 GB Resizable BAR via Native BIOS Flags & NimeZ Drivers](003-rebar-bios-and-nimez-driver.md)
 | [ADR-004](004-gpu-thermal-and-power-envelope.md) | GPU Thermal Re-engineering & 150 W Power Envelope Stabilization | Accepted |
