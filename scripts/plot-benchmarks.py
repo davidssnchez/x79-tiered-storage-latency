@@ -8,96 +8,102 @@ CHARTS_DIR = os.path.join("benchmarks", "charts")
 
 
 def ensure_output_dir():
-    """Creates benchmarks/charts/ if it does not exist."""
     if not os.path.exists(CHARTS_DIR):
         os.makedirs(CHARTS_DIR)
 
 
-def compute_percentiles(values):
-    """Returns median, p95, and p99 for a numeric array."""
-    median = float(np.percentile(values, 50))
-    p95 = float(np.percentile(values, 95))
-    p99 = float(np.percentile(values, 99))
-    return median, p95, p99
+def find_column(df, keyword):
+    """Finds a column whose name contains keyword (ignores GPU-Z encoding quirks)."""
+    for col in df.columns:
+        if keyword.lower() in col.lower():
+            return col
+    return None
 
 
-def plot_frametime_comparison():
-    """
-    Compares baseline vs. optimized PresentMon frametime CSVs.
-    Expected files in benchmarks/results/:
-      - presentmon_baseline.csv  (column: 'MsBetweenPresents')
-      - presentmon_optimized.csv (column: 'MsBetweenPresents')
-    """
-    baseline_path = os.path.join(RESULTS_DIR, "presentmon_baseline.csv")
-    optimized_path = os.path.join(RESULTS_DIR, "presentmon_optimized.csv")
-
-    if not os.path.exists(baseline_path) or not os.path.exists(optimized_path):
-        print("[Skip] Frametime CSVs not found in benchmarks/results/.")
+def plot_storage_comparison():
+    """Generates a log-scale bar chart comparing L3 Raw HDD vs. L1 PrimoCache."""
+    csv_path = os.path.join(RESULTS_DIR, "storage_benchmarks.csv")
+    if not os.path.exists(csv_path):
+        print("[Skip] storage_benchmarks.csv not found.")
         return
 
-    df_base = pd.read_csv(baseline_path)
-    df_opt = pd.read_csv(optimized_path)
+    df = pd.read_csv(csv_path)
 
-    base_stats = compute_percentiles(df_base["MsBetweenPresents"].dropna())
-    opt_stats = compute_percentiles(df_opt["MsBetweenPresents"].dropna())
+    labels = df["metric"].tolist()
+    l3_vals = df["l3_raw_mb_s"].tolist()
+    l1_vals = df["l1_cached_mb_s"].tolist()
 
-    labels = ["Median (p50)", "p95", "p99"]
     x = np.arange(len(labels))
-    bar_width = 0.35
+    bar_width = 0.38
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.bar(x - bar_width / 2, base_stats, bar_width, label="Baseline (Standard Queue)", color="#7f8c8d")
-    ax.bar(x + bar_width / 2, opt_stats, bar_width, label="Optimized (Flip Model Q=1)", color="#2980b9")
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    ax.bar(x - bar_width / 2, l3_vals, bar_width, label="L3 Raw HDD Pool (Cache Paused)", color="#7f8c8d")
+    ax.bar(x + bar_width / 2, l1_vals, bar_width, label="L1 PrimoCache Active (40 GB RAM, 64 KB)", color="#2980b9")
 
-    ax.set_ylabel("Frametime (ms) — Lower is Better")
-    ax.set_title("Frametime Tail Latency: Baseline vs. Optimized")
+    # Log scale makes both 0.66 MB/s and 14,020 MB/s clearly visible
+    ax.set_yscale("log")
+    ax.set_ylabel("Throughput (MB/s, log scale) — Higher is Better")
+    ax.set_title("Storage Throughput on M: (CrystalDiskMark 8 GiB, Unbuffered I/O)")
     ax.set_xticks(x)
-    ax.set_xticklabels(labels)
+    ax.set_xticklabels(labels, rotation=25, ha="right")
     ax.legend()
-    ax.grid(axis="y", linestyle="--", alpha=0.5)
+    ax.grid(axis="y", which="both", linestyle="--", alpha=0.4)
 
-    output_file = os.path.join(CHARTS_DIR, "frametime_percentiles.png")
+    output_file = os.path.join(CHARTS_DIR, "storage_comparison.png")
     plt.tight_layout()
     plt.savefig(output_file, dpi=150)
     plt.close()
     print(f"[OK] Saved {output_file}")
 
 
-def plot_storage_tiers():
-    """
-    Plots 64K random read throughput across cache tiers (L1, L2, L3) with std deviation.
-    Expected file in benchmarks/results/storage_tiers.csv with columns:
-      tier, run, read_mb_s
-    Example rows:
-      L1 (10GB RAM),1,4200
-      L2 (100GB SATA),1,510
-      L3 (Cold HDD Pool),1,45
-    """
-    csv_path = os.path.join(RESULTS_DIR, "storage_tiers.csv")
-
-    if not os.path.exists(csv_path):
-        print("[Skip] storage_tiers.csv not found in benchmarks/results/.")
+def plot_gpu_thermals_and_power():
+    """Reads GPU-Z sensor logs and plots Hotspot temperature & chip power under load."""
+    log_path = os.path.join(RESULTS_DIR, "gpuz_log_session2.txt")
+    if not os.path.exists(log_path):
+        log_path = os.path.join(RESULTS_DIR, "gpuz_log_session1.txt")
+    if not os.path.exists(log_path):
+        print("[Skip] GPU-Z sensor log not found in benchmarks/results/.")
         return
 
-    df = pd.read_csv(csv_path)
+    # GPU-Z logs use latin1 encoding and extra spaces in column headers
+    df = pd.read_csv(log_path, encoding="latin1", skipinitialspace=True)
+    df.columns = [c.strip() for c in df.columns]
 
-    tiers = []
-    medians = []
-    stds = []
+    col_core = find_column(df, "GPU Temperature [")
+    col_hotspot = find_column(df, "Hot Spot")
+    col_power = find_column(df, "GPU Chip Power Draw")
+    col_load = find_column(df, "GPU Load")
 
-    for tier_name, group in df.groupby("tier", sort=False):
-        tiers.append(tier_name)
-        medians.append(group["read_mb_s"].median())
-        stds.append(group["read_mb_s"].std())
+    # Convert to numeric safely
+    for col in [col_core, col_hotspot, col_power, col_load]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.bar(tiers, medians, yerr=stds, capsize=6, color=["#27ae60", "#2980b9", "#c0392b"])
+    # Keep only active load samples (GPU Load >= 50%) so idle menus don't skew the chart
+    active = df[df[col_load] >= 50].reset_index(drop=True)
+    seconds = np.arange(len(active))
 
-    ax.set_ylabel("64K Random Read (MB/s) — Higher is Better")
-    ax.set_title("Tiered Storage Throughput (fio --direct=1, N=5 Runs)")
-    ax.grid(axis="y", linestyle="--", alpha=0.5)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6.5), sharex=True)
 
-    output_file = os.path.join(CHARTS_DIR, "storage_tiers_throughput.png")
+    # Top plot: Temperatures vs. Stock 95 C baseline
+    ax1.plot(seconds, active[col_hotspot], label="GPU Hotspot (PTM7950 + Deshroud)", color="#e74c3c", linewidth=1.5)
+    ax1.plot(seconds, active[col_core], label="GPU Core Temp", color="#3498db", linewidth=1.5)
+    ax1.axhline(95.0, color="#c0392b", linestyle="--", linewidth=1.2, label="Stock Paste Hotspot Baseline (95 °C)")
+    ax1.set_ylabel("Temperature (°C)")
+    ax1.set_title("RX 5600 XT Steady-State Thermal & Power Telemetry (Active Load >= 50%)")
+    ax1.set_ylim(40, 105)
+    ax1.legend(loc="upper right")
+    ax1.grid(True, linestyle="--", alpha=0.4)
+
+    # Bottom plot: Chip Power Draw vs. Stock 135 W & SPPT 150 W limits
+    ax2.plot(seconds, active[col_power], label="GPU Chip Power Draw (W)", color="#27ae60", linewidth=1.5)
+    ax2.axhline(135.0, color="#7f8c8d", linestyle="--", linewidth=1.2, label="Stock Power Limit (135 W)")
+    ax2.axhline(150.0, color="#f39c12", linestyle=":", linewidth=1.5, label="SPPT Expanded Limit (150 W)")
+    ax2.set_xlabel("Active Load Time (seconds)")
+    ax2.set_ylabel("Power Draw (W)")
+    ax2.legend(loc="lower right")
+    ax2.grid(True, linestyle="--", alpha=0.4)
+
+    output_file = os.path.join(CHARTS_DIR, "gpu_thermals_power.png")
     plt.tight_layout()
     plt.savefig(output_file, dpi=150)
     plt.close()
@@ -106,8 +112,8 @@ def plot_storage_tiers():
 
 def main():
     ensure_output_dir()
-    plot_frametime_comparison()
-    plot_storage_tiers()
+    plot_storage_comparison()
+    plot_gpu_thermals_and_power()
 
 
 if __name__ == "__main__":
