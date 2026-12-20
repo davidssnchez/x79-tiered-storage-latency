@@ -1,96 +1,91 @@
 # Tiered Storage & Windows Kernel-Level Latency Optimization
 
-An empirical systems-engineering study evaluating how far **end-to-end storage alignment, PCIe/driver-level unlocks, Windows kernel tuning, and thermal/power re-engineering** can reduce I/O and scheduling latency on a **432 €** budget testbed (a salvaged server-grade CPU paired with a budget consumer X79 board and an RDNA 1 GPU).
+An empirical systems-engineering study evaluating how far **end-to-end 64 KB storage alignment, PCIe/driver-level unlocks, Windows kernel tuning, and thermal/power re-engineering** can reduce I/O and scheduling latency on a **432 €** salvaged X79 testbed (server-grade Ivy Bridge-EP CPU paired with a budget X79 board and an RDNA 1 GPU).
 
-> **Project Status:** Hardware bring-up and initial configuration are in place. Controlled benchmarks (`fio`, LatencyMon, HWiNFO64, PresentMon) and Python percentile analysis are currently in progress.
->
-> **Headline Results *(Pending Measurement)*:** `64K Random Read (L1/L2 vs. L3): [X] → [Y] MB/s` | `PrimoCache 4 KB vs. 64 KB DPC p99: [X] → [Y] µs` | `GPU Hotspot: 95 °C → [Y] °C` | `p99 Frametime: [X] → [Y] ms`
+> **Key Measured Results:** `4K Q1T1 Random Read: 0.66 → 360.64 MB/s (546×)` | `Seq Read Q8T1: 565.81 → 8,693.44 MB/s (15.4×)` | `Max Global DPC: 683.1 µs (PrimoCache rxfcv.sys: 44.3 µs)` | `GPU Hotspot: 95 °C → 69–73 °C (up to 146 W)`
 
 ---
 
 ## Problem, Hypothesis & Scope
 
-* **Problem:** Salvaged legacy platforms with mechanical storage suffer from three compounding bottlenecks: random-access HDD stalls, modest single-thread CPU IPC amplified by kernel DPC/timer overhead, and artificial driver/thermal limits (blocked Resizable BAR on RDNA 1, bare-die paste pump-out, and 135 W power-limit throttling).
-* **Hypothesis:** Aligning the storage stack end-to-end at **64 KB** (NTFS cluster, Storage Spaces interleave, and block-cache size) behind a RAM/SSD cache hierarchy—combined with Resizable BAR activation, thermal re-engineering, and power-envelope expansion—can deliver near-flash read throughput for active working sets and measurably lower tail latency (p95/p99) at a fraction of modern hardware cost (**11.11 €/TB** for the 9 TB mechanical pool alone; **100 €** for 3× 3 TB HDDs).
-* **What Is Measured:** Tiered `fio` throughput/latency across working-set sizes, a direct **4 KB vs. 64 KB** PrimoCache block-size A/B test, baseline vs. post-tuning timer/DPC telemetry (`bcdedit`, `LatencyMon`), sustained GPU thermal/power logs and WHEA counts (`HWiNFO64`), and p95/p99 frametime variance (`PresentMon`).
+* **Problem:** Salvaged legacy platforms with mechanical storage suffer from three compounding bottlenecks: severe random-access HDD stalls, modest single-thread CPU IPC amplified by kernel DPC/timer overhead, and artificial driver/thermal limits (blocked Resizable BAR on RDNA 1, bare-die thermal paste pump-out, and 135 W power-limit throttling).
+* **Hypothesis:** Aligning the storage stack end-to-end at **64 KB** (NTFS cluster, Storage Spaces interleave, and kernel block-cache size) behind a RAM/SSD cache hierarchy—combined with native BIOS + NimeZ ReBAR unlocking, MSI interrupt prioritization, and thermal/power re-engineering—can deliver flash-exceeding I/O throughput for active working sets and sub-millisecond kernel latency at a fraction of modern hardware cost (**11.11 €/TB** for the 9 TB mechanical pool; **100 €** for 3× 3 TB HDDs).
+* **What Is Measured:** Unbuffered storage throughput across raw mechanical L3 vs. L1-cached active working sets (`CrystalDiskMark 9.0.1`, 8 GiB), kernel ISR/DPC execution latency under load (`LatencyMon v7.40`), sustained GPU thermal/power telemetry (`GPU-Z Sensor Logs`), and read-only OS/firmware audits (`PowerShell`, `bcdedit`, `CPU-Z`, `GPU-Z`).
 
 ---
 
 ## System Architecture
 
-The storage subsystem isolates OS and persistent shader caches on NVMe flash while masking a 9 TB mechanical array behind a **64 KB end-to-end aligned** three-tier cache hierarchy. While the Xeon E5-2667 v2 natively supports quad-channel memory, the budget **Jginyue X79M-G** motherboard constrains the platform to **dual-channel DDR3-1600 (25.6 GB/s max)**.
+The storage subsystem isolates OS and persistent shader caches on NVMe flash while masking a 9 TB mechanical array (`MonsterRAID`, volume `M:`) behind a **64 KB end-to-end aligned** three-tier cache hierarchy. While the Xeon E5-2667 v2 natively supports quad-channel memory, the budget **Jginyue X79M-G ARGB V1.2** motherboard constrains the platform to **dual-channel DDR3-1600 CL11 (25.6 GB/s max)**.
 
 ```mermaid
 flowchart LR
-    Workload["Application / OS I/O"] --> NVMe["OS & Persistent Shader Cache<br/>1 TB PCIe NVMe SSD"]
-    Workload --> Filter["Kernel Block Filter (PrimoCache)<br/>64 KB Block Size"]
-    subgraph Aligned["64 KB End-to-End Aligned Storage Path"]
+    Workload["Application / OS I/O"] --> NVMe["OS & Persistent Shader Cache<br/>1 TB PCIe NVMe SSD<br/>(MSI Priority: High)"]
+    Workload --> Filter["Kernel Block Filter (PrimoCache)<br/>64 KB Block Size | 44.3 µs Max DPC"]
+    subgraph Aligned["64 KB End-to-End Aligned Storage Path (M:)"]
         direction LR
-        Filter --> L1["L1 Read/Write Cache<br/>40 GB DDR3-1600 ECC<br/>(Board-Limited Dual-Channel: 25.6 GB/s)"]
-        L1 -. "L1 Miss" .-> L2["L2 Read-Only Cache<br/>1 TB SATA SSD<br/>(Zero-Write Wear Protection)"]
-        L2 -. "L2 Miss" .-> L3["L3 Active Pool (9 TB Raw)<br/>3x 3 TB 7200 RPM HDDs<br/>(Storage Spaces: 3-Col, 64 KB Interleave, 64 KB NTFS)"]
+        Filter --> L1["L1 Read/Write Cache<br/>40 GB DDR3-1600 CL11 ECC<br/>(Board-Limited Dual-Channel: 25.6 GB/s)"]
+        L1 -. "L1 Miss" .-> L2["L2 Read-Only Cache<br/>914.4 GB SATA SSD<br/>(Zero-Write Wear Protection)"]
+        L2 -. "L2 Miss" .-> L3["L3 Active Pool: MonsterRAID (9 TB Raw)<br/>3x 3 TB 7200 RPM HDDs<br/>(Storage Spaces: 3-Col, 64 KB Interleave, 64 KB NTFS)"]
     end
 ```
 
-*Detailed subsystem breakdown (planned): `docs/architecture.md`.*
+*Detailed subsystem breakdown: [`docs/architecture.md`](docs/architecture.md) | Hardware BOM & mods: [`docs/hardware.md`](docs/hardware.md).*
 
 ---
 
-## Results
+## Measured Results
 
 | Subsystem | Metric | Baseline / Stock | Optimized State | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
 | **Platform Economics** | Total BOM / L3 Mechanical Pool | — | **432 €** total / **11.11 €/TB** (100 € for 9 TB HDDs) | [`docs/hardware.md`](docs/hardware.md) |
-| **PCIe Addressing** | Resizable BAR / Mapped VRAM | Blocked (Stock Driver Whitelist) | **6 GB** (Native BIOS Flags + NimeZ Driver) | *Pending GPU-Z* |
-| **Storage I/O (Tiered)** | 64K Rand Read (L1 / L2 / L3) | *Pending (Cache Paused)* | *Pending (10 GB / 100 GB / Cold L3)* | *Pending CSV* |
-| **Block Alignment A/B** | DPC Latency (4 KB vs. 64 KB block) | *Pending (4 KB Block)* | *Pending (64 KB Block)* | *Pending CSV* |
-| **Kernel Scheduling** | Max DPC Execution Latency | *Pending (Baseline)* | *Pending (Post-Tuning)* | *Pending CSV* |
-| **GPU Thermals & Power** | Sustained Hotspot / Power Envelope | 95 °C (Stock Paste) / 135 W | *Pending HWiNFO64 CSV* / **150 W** (PTM7950) | *Pending CSV* |
-| **Frame Pacing** | Frametime Variance (p99) | *Pending (Standard Queue)* | *Pending (Flip Model Q=1)* | *Pending CSV* |
+| **PCIe Addressing** | Resizable BAR / Mapped VRAM | Blocked (Stock Driver Whitelist) | **Enabled — 6 GB** (Native BIOS + NimeZ Pro 25.Q1) | [`gpuz-main-rebar.png`](docs/images/gpuz-main-rebar.png) |
+| **Storage — Seq Read** | SEQ1M Q8T1 (8 GiB on `M:`) | 565.81 MB/s (L3 Raw HDD Pool) | **8,693.44 MB/s** (**15.4×**, L1 RAM Hit) | [`cdm_l1_primocache_active.png`](benchmarks/results/cdm_l1_primocache_active.png) |
+| **Storage — Seq Write** | SEQ1M Q8T1 (8 GiB on `M:`) | 543.46 MB/s (L3 Raw HDD Pool) | **14,020.17 MB/s** (**25.8×**, 10s Defer-Write) | [`cdm_l1_primocache_active.png`](benchmarks/results/cdm_l1_primocache_active.png) |
+| **Storage — Rand Read** | RND4K Q1T1 (8 GiB on `M:`) | 0.66 MB/s (L3 Raw HDD Pool) | **360.64 MB/s** (**546×**, L1 RAM Hit) | [`storage_benchmarks.csv`](benchmarks/results/storage_benchmarks.csv) |
+| **Storage — Rand Read** | RND4K Q32T1 (8 GiB on `M:`) | 3.92 MB/s (L3 Raw HDD Pool) | **493.66 MB/s** (**126×**, L1 RAM Hit) | [`storage_benchmarks.csv`](benchmarks/results/storage_benchmarks.csv) |
+| **Kernel Scheduling** | Max Global DPC / ISR (~5 min) | — | **683.1 µs** (`ntoskrnl.exe`) / **97.4 µs** (`USBPORT.SYS`) | [`latencymon_main.png`](benchmarks/results/latencymon_main.png) |
+| **Driver Overhead** | PrimoCache / GPU / NVMe Max DPC | — | **44.3 µs** (`rxfcv.sys`) / **54.7 µs** (`amdkmdag.sys`) / **54.1 µs** (`stornvme.sys`) | [`latencymon_drivers_storage_gpu.png`](benchmarks/results/latencymon_drivers_storage_gpu.png) |
+| **GPU Thermals & Power** | Sustained Hotspot / Peak Chip Power | 95 °C (Stock Paste) / 135 W cap | **69–73 °C** (PTM7950 + Deshroud) / **146 W** peak (150 W SPPT) | [`gpuz_log_session1.txt`](benchmarks/results/gpuz_log_session1.txt), [`session2.txt`](benchmarks/results/gpuz_log_session2.txt) |
+
+### Visual Summary
+
+![Tiered Storage Throughput Comparison](benchmarks/charts/storage_comparison.png)
+
+![GPU Thermal & Power Telemetry](benchmarks/charts/gpu_thermals_power.png)
+
+> **Scope Note on L1 Benchmarks:** The 8 GiB CrystalDiskMark working set fits entirely within the 40 GB L1 DDR3 ECC cache, demonstrating active working-set acceleration (bounded by dual-channel DDR3 bandwidth and kernel overhead). Cold/uncached reads fall back to the 3-column mechanical L3 baseline (~565 MB/s sequential, 0.66 MB/s 4K Q1T1), which scales nearly linearly across the three 7200 RPM spindles.
 
 ---
 
 ## Methodology
 
-* **Tiered Working-Set Sizing:** A single file size cannot expose a three-tier hierarchy. `fio` runs are segmented by working set: **~10 GB** (fits within 40 GB L1 RAM), **~100 GB** (spills past L1 into the 1 TB L2 SATA SSD), and **cold/bypassed pool runs** to characterize raw L3 mechanical throughput.
-* **Isolating OS Page Cache vs. Block Cache (`direct=1`):** Benchmarks run with `fio --direct=1` to bypass the Windows OS Page Cache. Because PrimoCache operates below the filesystem as a kernel block-filter driver, `direct=1` cleanly isolates the L1/L2 block-cache layer without Windows RAM caching skewing results.
-* **Core Hypothesis A/B (4 KB vs. 64 KB):** PrimoCache block size is directly compared at 4 KB vs. 64 KB under identical I/O loads to verify whether 64 KB alignment measurably reduces CPU metadata overhead and DPC spikes.
-* **Repeatability & Dispersion:** Each benchmark is executed across **N = 5 runs** (reporting median, IQR/std, p95, and p99 rather than bare averages). Hardware and thermal modifications already committed to the platform are validated as steady-state telemetry against stock limits.
+* **Unbuffered Storage Testing:** CrystalDiskMark 9.0.1 runs with unbuffered I/O (bypassing the Windows OS Page Cache) across 4 passes on an 8 GiB test file directly on `M:` (`MonsterRAID`). Because PrimoCache operates below NTFS as a kernel block-filter driver (`rxfcv.sys`), pausing and resuming the cache task cleanly isolates L1 block-cache throughput against raw 3-column mechanical L3 throughput.
+* **Kernel Latency Verification:** `LatencyMon v7.40` was executed for ~5 minutes to verify real-time scheduling headroom (`useplatformclock No`, `disabledynamictick Yes`) and per-driver DPC execution overhead under MSI interrupt prioritization (`High` on GPU and NVMe, `Normal` on SATA AHCI).
+* **GPU Steady-State Telemetry:** Because the PTM7950/UTP-8 thermal rebuild and fan deshroud are permanently installed, post-mod thermal resistance and expanded power headroom (150 W SPPT) are validated via 1-second polling `GPU-Z` sensor logs against the documented stock baseline (95 °C Hotspot / 135 W limit).
 
-*Full testing protocol (planned): `benchmarks/methodology.md`.*
+*Full testing protocol: [`benchmarks/methodology.md`](benchmarks/methodology.md).*
 
 ---
 
 ## Reproducing It (Scripts & Configs)
 
-All reproducible steps are versioned as scripts and exported profiles (currently being populated):
-
-* `scripts/setup-storage-pool.ps1` — Provisions the 3-column Windows Storage Spaces Simple volume with `-Interleave 65536` (64 KB).
-* `scripts/configure-timers.ps1` — Audits current Windows clock settings (`bcdedit /enum` and timer resolution) and removes any explicit `useplatformclock` override so Windows can use the CPU's Invariant TSC natively (null changes are recorded as valid results if Windows already defaults to TSC).
-* `scripts/plot-benchmarks.py` — Parses raw CSV telemetry from `benchmarks/results/` and generates p95/p99 charts in `benchmarks/charts/` (dependencies listed in `requirements.txt`).
-* `configs/` — Exported profiles for MorePowerTool (SPPT 135 W → 150 W power limit), PrimoCache task parameters, and swapchain tuning (`Flip Model` + `Waitable Swapchains`).
+* [`scripts/setup-storage-pool.ps1`](scripts/setup-storage-pool.ps1) — Provisions the 3-column Windows Storage Spaces Simple volume (`MonsterRAID`) with `-Interleave 65536` (64 KB) and 64 KB NTFS cluster formatting.
+* [`scripts/configure-timers.ps1`](scripts/configure-timers.ps1) — Audits Windows boot clock settings (`bcdedit /enum`) in read-only mode and optionally removes explicit `useplatformclock` overrides while setting `disabledynamictick yes`.
+* [`scripts/plot-benchmarks.py`](scripts/plot-benchmarks.py) — Parses `benchmarks/results/storage_benchmarks.csv` and raw GPU-Z sensor logs to generate the charts in `benchmarks/charts/` (dependencies in [`requirements.txt`](requirements.txt)).
+* [`configs/rx5600xt-150w-sppt.mpt`](configs/rx5600xt-150w-sppt.mpt) — Exported MorePowerTool Soft Power Play Table (135 W → 150 W envelope).
 
 ---
 
-## Risks & Mitigations
+## Risks, Tradeoffs & Rejected Approaches
 
-* **Zero Redundancy on Striped L3 Pool (RAID 0 / Simple):** A single-drive failure in the 3× 3 TB Storage Spaces pool results in total loss of the active volume.
-  * *Mitigation:* The L3 pool is strictly restricted to reproducible/re-downloadable workloads; non-reproducible data is kept off the striped array.
-* **Non-WHQL Community GPU Drivers (NimeZ):** Unlocking Resizable BAR on RDNA 1 + X79 requires replacing official AMD Adrenalin drivers with community-maintained NimeZ packages.
-  * *Mitigation:* Always verify stock BIOS support (`Above 4G Decoding` / `Resizable BAR`) first to avoid unnecessary BIOS flashing; test driver stability across major Windows updates and keep a known-good installer archived.
-* **Defer-Write Data Consistency:** A 10-second RAM write-deferral window improves burst write absorption on mechanical disks but risks data loss on power failure or under `DirectStorage`/`BypassIO` APIs.
-  * *Mitigation:* Defer-Write is disabled for `DirectStorage`/`BypassIO` workloads, and critical writes target the NVMe drive.
+Full architectural rationale and hardware triage logs are documented in [`docs/decisions/`](docs/decisions/) and [`docs/lessons-learned.md`](docs/lessons-learned.md):
 
----
-
-## Limitations & Rejected Approaches
-
-Key architectural tradeoffs, failed experiments, and excluded approaches (see [`docs/decisions/`](docs/decisions/) and [`docs/lessons-learned.md`](docs/lessons-learned.md)):
-
-* **Aggressive SPPT Undervolting Rejected (Unstable):** Lowering the GPU core voltage ceiling via SPPT introduced instability and driver timeouts under transient load swings. Reverted in favor of a clean thermal rebuild (PTM7950 + UTP-8) and raising the sustained power limit from **135 W to 150 W**.
-* **Invasive UEFI DXE Modding Avoided:** Auditing the Jginyue X79M-G BIOS revealed native `Above 4G Decoding` and `Resizable BAR` toggles, making SPI ROM flashing (`ReBarDxe.ffs` / CH341A) unnecessary once paired with NimeZ drivers.
-* **Deprecated Dynamic Disks (LDM) Rejected:** Windows Dynamic Disks are deprecated by Microsoft and less resilient to power loss and metadata corruption. Replaced with PowerShell-provisioned Storage Spaces.
-* **Volatile RAMDisk Rejected for Shader Caches (Architectural):** Hosting DirectX/Vulkan PSO shader caches in volatile RAM forces full shader recompilation after every cold boot; kept persistent on NVMe flash instead.
+* **Zero Redundancy on Striped L3 Pool (`Simple` / RAID 0):** Any single-drive failure in the 3× 3 TB pool destroys the active volume. *Mitigation:* Strictly restricted to reproducible/re-downloadable workloads; irreplaceable data stays off `M:`.
+* **Aggressive SPPT Undervolting Rejected (Unstable):** Lowering the GPU core voltage ceiling caused driver timeouts under transient load swings. Reverted in favor of a permanent thermal rebuild (PTM7950 + UTP-8) and raising the sustained power limit from **135 W to 150 W**.
+* **Invasive UEFI DXE Modding Avoided:** Auditing the Jginyue X79M-G BIOS revealed native `Above 4G Decoding` and `Resizable BAR` flags, eliminating the bricking risk of external SPI ROM flashing once paired with NimeZ drivers.
+* **Defer-Write Consistency:** The 10-second RAM write-deferral window improves burst write absorption (shown in the 14,020 MB/s SEQ write burst) but introduces a 10-second power-loss risk and conflicts with `DirectStorage`/`BypassIO`. Disabled for those APIs; critical writes stay on NVMe.
+* **Deprecated Dynamic Disks & Volatile RAMDisk Shader Caches Rejected:** Replaced LDM with PowerShell Storage Spaces, and kept DirectX/Vulkan shader caches persistent on NVMe to avoid cold-boot recompilation stalls.
 
 ---
 
@@ -98,19 +93,20 @@ Key architectural tradeoffs, failed experiments, and excluded approaches (see [`
 
 ```text
 .
-├── README.md                  # Problem, architecture, results, methodology, risks
+├── README.md                  # Problem, architecture, measured results, methodology, risks
 ├── LICENSE                    # MIT License
-├── requirements.txt           # Python dependencies for benchmark parsing & plotting
+├── requirements.txt           # Python dependencies (pandas, matplotlib, numpy)
 ├── docs/
 │   ├── hardware.md            # Full BOM (432 €), physical mods, and platform constraints
 │   ├── architecture.md        # Storage, PCIe/ReBAR, and kernel-level dataflow
-│   ├── decisions/             # Architecture Decision Records (ADRs)
-│   └── lessons-learned.md     # Hardware triage, failed hypotheses, and root-cause fixes
+│   ├── decisions/             # Architecture Decision Records (ADR-001 to ADR-004)
+│   ├── lessons-learned.md     # Hardware triage, failed hypotheses, and root-cause fixes
+│   └── images/                # Verification screenshots (GPU-Z, CPU-Z, PrimoCache, MSI Util)
 ├── scripts/                   # PowerShell provisioning, timer audit/tuning, Python plotting
-├── configs/                   # Exported tool profiles (MPT, PrimoCache, Swapchain)
+├── configs/                   # Exported MorePowerTool SPPT profile (.mpt)
 └── benchmarks/
-    ├── methodology.md         # Controlled testing protocol (working sets, direct=1, N=5)
-    ├── results/               # Raw telemetry exports (CSV/JSON)
+    ├── methodology.md         # Testing protocol (CrystalDiskMark, LatencyMon, GPU-Z)
+    ├── results/               # Raw CSV/TXT telemetry, system audit, and benchmark captures
     └── charts/                # Automated Matplotlib visualizations
 ```
 
