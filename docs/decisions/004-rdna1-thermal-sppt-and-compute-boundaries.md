@@ -18,7 +18,7 @@ The second-hand MSI Mech OC RX 5600 XT (70 €) suffered from two coupled bottle
 
 * **Aggressive SPPT Undervolting:** Tested and rejected. Lowering the voltage ceiling introduced instability and driver timeouts under load transients, proving counterproductive to system determinism.
 * **Conventional High-Conductivity Thermal Paste:** Rejected. Repeatedly degraded over thermal cycles due to bare-die pump-out on the Navi 10 package.
-* **Stock 135 W Power Limit:** Rejected. Left measurable performance on the table once the thermal bottleneck was resolved by the deshroud and PTM7950 conversion.
+
 
 ## Consequences
 
