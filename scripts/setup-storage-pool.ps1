@@ -11,11 +11,9 @@
 #>
 
 param(
-    [string]$PoolName = "L3-Active-Pool",
-    [string]$VirtualDiskName = "L3-Striped-9TB",
-    [string]$DriveLetter = "D",
-    [int]$Columns = 3,
-    [int]$BlockSizeBytes = 65536 # 64 KB
+   [string]$PoolName = "MonsterRAID",
+    [string]$VirtualDiskName = "MonsterRAID",
+    [string]$DriveLetter = "M",
 )
 
 $ErrorActionPreference = "Stop"
